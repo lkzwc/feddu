@@ -68,3 +68,35 @@ answer = LLM.generate(context + query)
 * 用 LLM 逐篇读文档，抽取里面的实体（人、部门、产品等）和关系，构建成一张图谱
 * 用 Leiden 算法对图谱做社区划分，把关联紧密的实体聚成一团，然后让 LLM 为每个社区生成一段摘要
 * 提问时先定位到相关实体，沿着关系拿到子图
+
+
+## Corrective RAG（CRAG）
+不管我们怎么优化检索，总会有搜不到或者搜歪了的情况，这时候大模型如果还硬着头皮拿这些内容去回答，那就避免不了一本正经地胡说八道。
+
+而 CRAG 就是 把搜到的资料过滤一遍 来解决这个问题的。
+
+具体做法就是在检索和生成之间插一个质检员，逐个审查检索到的文档是否和问题相关，然后根据审查结果走不同的分支。
+
+* 打分高的，说明资料靠谱，直接喂给大模型生成答案
+* 打分低的，说明内部知识库里压根没找着相关内容，干脆回退到 Web 搜索兜底
+* 打分模糊的，就两边的结果合一起送进去
+```
+# 1. 先跑一遍常规检索
+docs = retriever.search(query, k=5)
+
+# 2. 逐个让 LLM 判断文档是否和问题相关
+relevant_docs = []
+for each doc in docs:
+    score = LLM.judge("这段内容和问题相关吗？", query, doc)
+    if score > threshold:
+        relevant_docs.append(doc)
+
+# 3. 根据审查结果走不同分支
+if len(relevant_docs) > 0:
+    answer = LLM.generate(relevant_docs + query)
+else:
+    new_query = LLM.rewrite(query)
+    web_results = web_search(new_query)
+    answer = LLM.generate(web_results + query)
+
+```
